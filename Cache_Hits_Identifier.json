@@ -1,0 +1,119 @@
+{
+  "description": "The workflow analyzes the response headers and searches for a header key containing the word \"cache\" (case-insensitive). If found, a finding is generated. If present, age headers are also extracted.",
+  "edition": 2,
+  "graph": {
+    "edges": [
+      {
+        "source": {
+          "exec_alias": "exec",
+          "node_id": 4
+        },
+        "target": {
+          "exec_alias": "exec",
+          "node_id": 1
+        }
+      },
+      {
+        "source": {
+          "exec_alias": "exec",
+          "node_id": 3
+        },
+        "target": {
+          "exec_alias": "exec",
+          "node_id": 5
+        }
+      },
+      {
+        "source": {
+          "exec_alias": "true",
+          "node_id": 5
+        },
+        "target": {
+          "exec_alias": "exec",
+          "node_id": 4
+        }
+      }
+    ],
+    "nodes": [
+      {
+        "alias": "passive_end",
+        "definition_id": "caido/passive-end",
+        "display": {
+          "x": 290,
+          "y": 300
+        },
+        "id": 1,
+        "name": "Passive End",
+        "version": "0.1.0"
+      },
+      {
+        "alias": "on_intercept_response",
+        "definition_id": "caido/on-intercept-response",
+        "display": {
+          "x": 280,
+          "y": -170
+        },
+        "id": 3,
+        "name": "On Intercept Response",
+        "version": "0.1.0"
+      },
+      {
+        "alias": "javascript",
+        "definition_id": "caido/http-code-js",
+        "display": {
+          "x": 280,
+          "y": 160
+        },
+        "id": 4,
+        "inputs": [
+          {
+            "alias": "request",
+            "value": {
+              "data": "$on_intercept_response.request",
+              "kind": "ref"
+            }
+          },
+          {
+            "alias": "response",
+            "value": {
+              "data": "$on_intercept_response.response",
+              "kind": "ref"
+            }
+          },
+          {
+            "alias": "code",
+            "value": {
+              "data": "/*\nCache Hits Identifier Workflow\nThe workflow analyzes the response headers and searches for a header key containing the word \"cache\" (case-insensitive). If found, a finding is generated. If present, age headers are also extracted.\n*/\n\nasync function run(input, sdk) {\n  const { request, response } = input;\n\n  if (!response) {\n    sdk.console.log(\"Response is empty\");\n    return;\n  }\n\n  sdk.console.log(`Analyzing response headers for cache hit indicators`);\n\n  const responseHeaders = response.getHeaders?.() || {};\n\n  //sdk.console.log(`Response Headers:`, responseHeaders);\n  const cacheHitHeaders = [];\n  const ageHeaders = [];\n\n  for (const [headerKey, headerValue] of Object.entries(responseHeaders)) {\n    const headerValueString = Array.isArray(headerValue) ? headerValue[0] : headerValue;\n    \n    if (headerKey.toLowerCase().includes('cache') && headerValueString.toLowerCase().includes('hit')) {\n      cacheHitHeaders.push({\n        key: headerKey,\n        value: headerValueString\n      });\n      sdk.console.log(`Found cache hit header: ${headerKey}: ${headerValueString}`);\n    }\n\n    if (headerKey.toLowerCase().includes('age') && !headerKey.toLowerCase().includes('language')) {\n      ageHeaders.push({\n        key: headerKey,\n        value: headerValueString\n      });\n      sdk.console.log(`Found age header: ${headerKey}: ${headerValueString}`);\n    }\n  }\n\n  if (cacheHitHeaders.length > 0) {\n    const findingDescription = cacheHitHeaders.map(h => `${h.key}: ${h.value}`).join('\\n');\n\n    if (ageHeaders.length > 0) {\n      findingDescription += '\\n\\n' + ageHeaders.map(h => `${h.key}: ${h.value}`).join('<br>');\n    }\n    \n    const finding = {\n      title: \"Cache Hit Detected\",\n      reporter: \"Cache Hits Identifier\",\n      request: request,\n      description: `Response contains Cache Hit Header:\\n\\n${findingDescription}`,\n      severity: \"info\",\n    };\n\n    await sdk.findings.create(finding);\n    sdk.console.log(`Finding created for cache hit detection`);\n  } else {\n    sdk.console.log(`No cache hit headers found in response`);\n  }\n\n  return {\n    request: request,\n    response: response,\n    cacheHitHeaders: cacheHitHeaders,\n    ageHeaders: ageHeaders\n  };\n}\nexport { run };\n",
+              "kind": "string"
+            }
+          }
+        ],
+        "name": "Javascript",
+        "version": "0.1.0"
+      },
+      {
+        "alias": "in_scope",
+        "definition_id": "caido/in-scope",
+        "display": {
+          "x": 280,
+          "y": 20
+        },
+        "id": 5,
+        "inputs": [
+          {
+            "alias": "request",
+            "value": {
+              "data": "$on_intercept_response.request",
+              "kind": "ref"
+            }
+          }
+        ],
+        "name": "In Scope",
+        "version": "0.1.0"
+      }
+    ]
+  },
+  "id": "fb159112-a283-487b-b30c-f5813b3dda2e",
+  "kind": "passive",
+  "name": "Cache Hits Identifier"
+}
