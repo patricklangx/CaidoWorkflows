@@ -1,0 +1,119 @@
+{
+  "description": "The workflow takes all requests and adds a custom header \"X-Request-Id\" with the value \"$(id)\". It resends the request with the new header and analyzes the response headers and body for any indication that the command injection was successful.",
+  "edition": 2,
+  "graph": {
+    "edges": [
+      {
+        "source": {
+          "exec_alias": "exec",
+          "node_id": 4
+        },
+        "target": {
+          "exec_alias": "exec",
+          "node_id": 1
+        }
+      },
+      {
+        "source": {
+          "exec_alias": "exec",
+          "node_id": 3
+        },
+        "target": {
+          "exec_alias": "exec",
+          "node_id": 5
+        }
+      },
+      {
+        "source": {
+          "exec_alias": "true",
+          "node_id": 5
+        },
+        "target": {
+          "exec_alias": "exec",
+          "node_id": 4
+        }
+      }
+    ],
+    "nodes": [
+      {
+        "alias": "passive_end",
+        "definition_id": "caido/passive-end",
+        "display": {
+          "x": 290,
+          "y": 300
+        },
+        "id": 1,
+        "name": "Passive End",
+        "version": "0.1.0"
+      },
+      {
+        "alias": "on_intercept_response",
+        "definition_id": "caido/on-intercept-response",
+        "display": {
+          "x": 280,
+          "y": -170
+        },
+        "id": 3,
+        "name": "On Intercept Response",
+        "version": "0.1.0"
+      },
+      {
+        "alias": "javascript",
+        "definition_id": "caido/http-code-js",
+        "display": {
+          "x": 280,
+          "y": 160
+        },
+        "id": 4,
+        "inputs": [
+          {
+            "alias": "request",
+            "value": {
+              "data": "$on_intercept_response.request",
+              "kind": "ref"
+            }
+          },
+          {
+            "alias": "response",
+            "value": {
+              "data": "$on_intercept_response.response",
+              "kind": "ref"
+            }
+          },
+          {
+            "alias": "code",
+            "value": {
+              "data": "/*\nX-Request-Id Command Injection Workflow\nThe workflow takes all requests and adds a custom header \"X-Request-Id\" with the value \"$(id)\". It resends the request with the new header and analyzes the response headers and body for any indication that the command injection was successful.\n*/\n\nasync function run(input, sdk) {\n  const { request, response } = input;\n\n  const originalUrl = request?.url || request?.getUrl?.();\n  \n  if (!originalUrl) {\n    sdk.console.log(\"request URL is empty\");\n    return;\n  }\n\n  //sdk.console.log(`Original URL: ${originalUrl}`);\n\n  try {\n    const requestSpec = request.toSpecRaw();\n    \n    if (!requestSpec.url) {\n      requestSpec.url = request?.url || request?.getUrl?.();\n    }\n    if (!requestSpec.method) {\n      requestSpec.method = request?.method || request?.getMethod?.();\n    }\n    if (!requestSpec.body && request?.body) {\n      requestSpec.body = request.body;\n    }\n    \n    requestSpec.headers = requestSpec.headers || {};\n    requestSpec.headers['x-request-id'] = '$(id)';\n\n    const sentResponse = await sdk.requests.send(requestSpec);\n\n    sdk.console.log(`Request sent successfully with new header`);\n    \n    const actualResponse = sentResponse.response || sentResponse;\n    \n    const responseToAnalyze = (actualResponse.getBody?.()?.length > 0 || actualResponse.body) ? actualResponse : response;\n\n    const commandInjectionRegex = /uid=\\d+\\([^)]*\\)\\s+gid=\\d+\\([^)]*\\)\\s+groups=.*/s;\n\n    const findingDescription = [];\n    \n    const responseHeaders = responseToAnalyze.getHeaders?.() || responseToAnalyze.headers || {};\n    for (const [headerKey, headerValue] of Object.entries(responseHeaders)) {\n      const headerValueString = Array.isArray(headerValue) ? headerValue[0] : headerValue;\n      if (commandInjectionRegex.test(headerValueString)) {\n        findingDescription.push(`<b>‼️ Header \"${headerKey}\" contained output from $(id):</b><br> ${headerValueString.match(commandInjectionRegex)[0]}<br><br>`);\n      }\n    }\n    \n    const bodyObj = responseToAnalyze.getBody();\n    let bodyContent = '';\n    if (bodyObj) {\n      bodyContent = bodyObj.toText?.() || bodyObj.toRaw?.() || responseToAnalyze.body || '';\n    }\n    \n    if (bodyContent && commandInjectionRegex.test(bodyContent)) {\n      findingDescription.push(`<b>‼️ Body contained output from $(id):</b><br> ${bodyContent.match(commandInjectionRegex)[0]}<br><br>`);\n    }\n\n    //sdk.console.log(`bodyContent: ${bodyContent}`);\n\n    if (findingDescription.length > 0) {\n      const finding = {\n        title: \"Command Injection Finding\",\n        reporter: \"Command Injection Reporter\",\n        request: request,\n        description: findingDescription.join('\\n'),\n        severity: \"high\",\n      };\n      await sdk.findings.create(finding);\n    }\n\n    return {\n      originalRequest: request,\n      modifiedRequest: requestSpec,\n      sentResponse: sentResponse,\n      analyzedResponse: responseToAnalyze,\n    };\n  } catch (error) {\n    sdk.console.log(`Error sending request: ${error.message}`);\n    return;\n  }\n}\nexport { run };\n",
+              "kind": "string"
+            }
+          }
+        ],
+        "name": "Javascript",
+        "version": "0.1.0"
+      },
+      {
+        "alias": "in_scope",
+        "definition_id": "caido/in-scope",
+        "display": {
+          "x": 280,
+          "y": 20
+        },
+        "id": 5,
+        "inputs": [
+          {
+            "alias": "request",
+            "value": {
+              "data": "$on_intercept_response.request",
+              "kind": "ref"
+            }
+          }
+        ],
+        "name": "In Scope",
+        "version": "0.1.0"
+      }
+    ]
+  },
+  "id": "fb159112-a283-487b-b30c-f5813b3dda2e",
+  "kind": "passive",
+  "name": "X-Request-Id Cmd Injection"
+}
